@@ -4,3 +4,6 @@ __pycache__/
 .env*
 .vercel
 recipe_generator/staticfiles/
+
+.vercel
+.env*
