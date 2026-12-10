@@ -3,6 +3,11 @@
 {% block content %}
 <h2>AI Recipe Generator</h2>
 
+{% if not ai_enabled %}
+<p class="notice">AI generation is switched off on this live demo because no OpenAI API key is configured.
+You can still register, create and save your own recipes, and browse the standard recipes.</p>
+{% endif %}
+
 <form method="POST">
     {% csrf_token %}
     {{ form.as_p }}

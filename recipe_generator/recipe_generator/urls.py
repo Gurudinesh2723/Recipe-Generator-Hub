@@ -29,8 +29,6 @@ urlpatterns = [
     path('ai/', include('ai_integration.urls')),
 ]
 
-# ✅ Allow Django to serve the audio file directly from ai_integration folder
-urlpatterns += static('/ai_integration/', document_root=os.path.join(settings.BASE_DIR, 'ai_integration'))
 if settings.DEBUG:
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATICFILES_DIRS[0])
 

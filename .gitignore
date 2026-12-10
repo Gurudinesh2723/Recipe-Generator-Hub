@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.env
+.env*
+.vercel
+recipe_generator/staticfiles/

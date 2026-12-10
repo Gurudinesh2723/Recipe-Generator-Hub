@@ -1,119 +1,124 @@
-from django.shortcuts import render, redirect
-from .forms import RecipePromptForm
-import openai
-import pyttsx3
 import json
+import os
 
 from django.contrib import messages
-from recipes.models import Recipe
 from django.contrib.auth.decorators import login_required
-
-
-# Load your OpenAI API key securely
-import os
+from django.shortcuts import render, redirect
 from dotenv import load_dotenv
+
+from recipes.models import Recipe
+from .forms import RecipePromptForm
+
 load_dotenv()
-# Correct API key loading method
-api_key = os.getenv("OPENAI_API_KEY")
 
-# Ensure the key is loaded
-if not api_key:
-    raise ValueError("❌ OPENAI_API_KEY is missing or not loaded correctly.")
+# Model used for both the recipe and the nutrition breakdown. Override with OPENAI_MODEL.
+MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 
-client = openai.Client(api_key=api_key)
+
+def get_client():
+    """Returns an OpenAI client, or None when no API key is configured.
+
+    Without a key the rest of the site (accounts, saved recipes, standard
+    recipes) still works; only AI generation is switched off.
+    """
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        return None
+    import openai
+    return openai.OpenAI(api_key=api_key)
+
+
 # 🚨 AI Recipe Generation Logic
-def generate_few_shot_recipe_chat(user_prompt: str) -> dict:
-    client = openai.Client()
-
-    messages = [
+def generate_few_shot_recipe_chat(client, user_prompt: str) -> dict:
+    messages_ = [
         {
             "role": "system",
             "content": (
                 "You are a helpful chef AI assistant. "
-                "You should respond in valid JSON with the keys: "
-                "title, ingredients, instructions, and estimated_time."
-            )
+                "Respond only with a JSON object with the keys: "
+                "title (string), ingredients (list of strings), "
+                "instructions (list of strings) and estimated_time (string)."
+            ),
         },
-        {"role": "user", "content": user_prompt}
+        {"role": "user", "content": user_prompt},
     ]
 
     try:
         response = client.chat.completions.create(
-            model="gpt-3.5-turbo",
-            messages=messages,
-            max_tokens=400,
+            model=MODEL,
+            messages=messages_,
+            max_tokens=600,
             temperature=0.7,
+            response_format={"type": "json_object"},
         )
-
-        # ✅ Ensure JSON response is parsed correctly
-        recipe_data = json.loads(response.choices[0].message.content.strip())
-        return recipe_data
-
+        return json.loads(response.choices[0].message.content.strip())
     except Exception as e:
-        return {"error": f"Failed to generate recipe: {str(e)}"}
-# 🚨 TTS Logic
+        return {"error": f"Failed to generate recipe: {e}"}
 
-def tts_offline_colab(text: str, filename="recipe_audio.mp3"):
-    engine = pyttsx3.init()
 
-    # Save inside ai_integration folder
-    audio_path = os.path.join(os.path.dirname(__file__), filename)
-    engine.save_to_file(text, audio_path)
-    engine.runAndWait()
-
-    # Return a relative URL path for HTML
-    return f"/ai_integration/{filename}"  # URL path to access the file
+def nutrition_breakdown(client, ingredients_text: str) -> str:
+    try:
+        response = client.chat.completions.create(
+            model=MODEL,
+            messages=[
+                {"role": "system", "content": "You are a helpful nutritional assistant."},
+                {
+                    "role": "user",
+                    "content": (
+                        "Give a short nutritional breakdown (calories, protein, fat, carbs) "
+                        f"for these ingredients: {ingredients_text}"
+                    ),
+                },
+            ],
+            max_tokens=300,
+            temperature=0.6,
+        )
+        return response.choices[0].message.content.strip()
+    except Exception:
+        return ""
 
 
 def generate_recipe(request):
+    client = get_client()
+    ai_enabled = client is not None
+
     if request.method == 'POST':
         form = RecipePromptForm(request.POST)
-        if form.is_valid():
-            prompt = form.cleaned_data['prompt']
-            recipe_data = generate_few_shot_recipe_chat(prompt)
+        if not ai_enabled:
+            messages.error(request, "AI recipe generation is switched off on this demo (no OpenAI API key configured).")
+            return render(request, 'ai_integration/generate_recipe.html', {'form': form, 'ai_enabled': False})
 
-            if isinstance(recipe_data, str):
-                try:
-                    recipe_data = json.loads(recipe_data)
-                except json.JSONDecodeError:
-                    messages.error(request, "Error decoding recipe data.")
-                    return render(request, 'ai_integration/generate_recipe.html', {'form': form})
+        if form.is_valid():
+            recipe_data = generate_few_shot_recipe_chat(client, form.cleaned_data['prompt'])
+
+            if "error" in recipe_data or not recipe_data.get("title"):
+                messages.error(request, recipe_data.get("error", "The AI did not return a recipe. Please try again."))
+                return render(request, 'ai_integration/generate_recipe.html', {'form': form, 'ai_enabled': True})
 
             if isinstance(recipe_data.get("instructions"), str):
                 recipe_data["instructions"] = recipe_data["instructions"].split("\n")
+            if isinstance(recipe_data.get("ingredients"), str):
+                recipe_data["ingredients"] = [i.strip() for i in recipe_data["ingredients"].split(",") if i.strip()]
 
-            # 📦 Nutritional breakdown logic
+            # 📦 Nutritional breakdown
             ingredients_text = ', '.join(recipe_data.get('ingredients', []))
-            nutrition_prompt = f"Give a nutritional breakdown (calories, protein, fat, carbs) for these ingredients: {ingredients_text}"
+            recipe_data["nutrition"] = nutrition_breakdown(client, ingredients_text)
 
-            nutrition_response = client.chat.completions.create(
-                model="gpt-3.5-turbo",
-                messages=[
-                    {"role": "system", "content": "You are a helpful nutritional assistant."},
-                    {"role": "user", "content": nutrition_prompt}
-                ],
-                max_tokens=300,
-                temperature=0.6
+            # Text for the "Read aloud" button, which uses the browser's own speech engine.
+            speech_text = (
+                f"{recipe_data['title']}. Ingredients: {ingredients_text}. "
+                f"Instructions: {' '.join(recipe_data.get('instructions', []))}. "
+                f"Estimated time: {recipe_data.get('estimated_time', '')}."
             )
-
-            recipe_data["nutrition"] = nutrition_response.choices[0].message.content.strip()
-
-            # Text-to-Speech
-            recipe_text = (
-                f"{recipe_data['title']}\nIngredients: {ingredients_text}\n"
-                f"Instructions: {', '.join(recipe_data['instructions'])}\n"
-                f"Estimated Time: {recipe_data['estimated_time']}"
-            )
-            audio_file = tts_offline_colab(recipe_text)
 
             return render(request, 'ai_integration/generated_recipe.html', {
                 'recipe': recipe_data,
-                'audio_file': audio_file
+                'speech_text': speech_text,
             })
     else:
         form = RecipePromptForm()
 
-    return render(request, 'ai_integration/generate_recipe.html', {'form': form})
+    return render(request, 'ai_integration/generate_recipe.html', {'form': form, 'ai_enabled': ai_enabled})
 
 
 @login_required
@@ -132,4 +137,3 @@ def save_ai_recipe(request):
         messages.success(request, "✅ AI recipe saved successfully!")
         return redirect('dashboard')
     return redirect('generate_recipe')
-

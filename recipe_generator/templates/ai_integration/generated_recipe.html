@@ -21,10 +21,23 @@
     {% endif %}
 
 
-    <audio controls>
-        <source src="{{ MEDIA_URL }}{{ audio_file }}" type="audio/mpeg">
-        Your browser does not support the audio element.
-    </audio>
+    <!-- Read aloud with the browser's built-in speech engine (no server audio files). -->
+    {{ speech_text|json_script:"speech-text" }}
+    <button type="button" id="read-aloud">🔊 Read aloud</button>
+    <script>
+      (function () {
+        var btn = document.getElementById('read-aloud');
+        if (!('speechSynthesis' in window)) { btn.hidden = true; return; }
+        var text = JSON.parse(document.getElementById('speech-text').textContent);
+        btn.addEventListener('click', function () {
+          if (speechSynthesis.speaking) { speechSynthesis.cancel(); btn.textContent = '🔊 Read aloud'; return; }
+          var u = new SpeechSynthesisUtterance(text);
+          u.onend = function () { btn.textContent = '🔊 Read aloud'; };
+          speechSynthesis.speak(u);
+          btn.textContent = '⏹ Stop';
+        });
+      })();
+    </script>
 
     <!-- ✅ Save Recipe Form -->
     <form method="POST" action="{% url 'save_ai_recipe' %}">
