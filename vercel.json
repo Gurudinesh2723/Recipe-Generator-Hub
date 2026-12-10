@@ -1,10 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "functions": {
-    "api/index.py": {
-      "includeFiles": "recipe_generator/**",
-      "excludeFiles": "{recipe_generator/db.sqlite3,recipe_generator/**/*.mp3,recipe_generator/**/__pycache__/**}"
-    }
-  },
-  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
+  "framework": "django"
 }
