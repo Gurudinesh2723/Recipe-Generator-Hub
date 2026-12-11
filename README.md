@@ -56,3 +56,11 @@ python manage.py runserver
 ```
 
 Visit the app at: [http://127.0.0.1:8000/](http://127.0.0.1:8000/)
+
+---
+
+## 🌐 Live Demo
+
+**[recipe-generator-hub.vercel.app](https://recipe-generator-hub.vercel.app)**
+
+Hosted on Vercel with a Neon Postgres database. You can register, create and save your own recipes, and browse the standard recipes. AI recipe generation turns on when an `OPENAI_API_KEY` is added to the Vercel project's environment variables.
