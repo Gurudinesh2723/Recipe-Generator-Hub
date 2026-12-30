@@ -7,3 +7,6 @@ recipe_generator/staticfiles/
 
 .vercel
 .env*
+
+# Local database
+*.sqlite3
